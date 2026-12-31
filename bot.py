@@ -47,7 +47,6 @@ def save_data(data):
     with open(DATA_FILE, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
 
-# সাধারণ ইউজারদের মূল মেনু তৈরি (প্রতি লাইনে ২টি করে বাটন)
 def get_main_keyboard(data):
     keyboard = []
     row = []
@@ -64,7 +63,6 @@ def get_main_keyboard(data):
         keyboard.append(row)
     return InlineKeyboardMarkup(keyboard)
 
-# অ্যাডমিন প্যানেলের মেনু
 def get_admin_keyboard():
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("➕ নতুন বাটন যোগ করুন", callback_data="adm_add")],
@@ -75,7 +73,22 @@ def get_admin_keyboard():
 
 async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     data = load_data()
+    user = update.effective_user
     await update.message.reply_text(data["welcome_text"], reply_markup=get_main_keyboard(data))
+
+    # নতুন কাস্টমার এলে অ্যাডমিনকে নোটিফিকেশন পাঠানো
+    if ADMIN_ID and user.id != ADMIN_ID:
+        username = f"@{user.username}" if user.username else "নেই"
+        notify_text = (
+            f"🔔 **নতুন কাস্টমার এসেছে!**\n\n"
+            f"👤 নাম: {user.full_name}\n"
+            f"🔗 ইউজারনেম: {username}\n"
+            f"🆔 আইডি: `{user.id}`"
+        )
+        try:
+            await context.bot.send_message(chat_id=ADMIN_ID, text=notify_text, parse_mode="Markdown")
+        except Exception:
+            pass
 
 async def admin_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_user.id != ADMIN_ID:
@@ -95,13 +108,11 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     cb = query.data
 
-    # অ্যাডমিন: নতুন বাটন যোগ করার ধাপ ১
     if cb == "adm_add" and user_id == ADMIN_ID:
         context.user_data["step"] = "add_name"
         await query.edit_message_text("✍️ **ধাপ ১:** নতুন বাটনের **নাম** লিখে পাঠান (যেমন: 🎁 আজকের অফার):\n\n(বাতিল করতে /admin লিখুন)")
         return
 
-    # অ্যাডমিন: নতুন বাটনের ধরন নির্বাচন
     if cb in ("type_text", "type_url") and user_id == ADMIN_ID:
         btn_type = "text" if cb == "type_text" else "url"
         context.user_data["new_btn_type"] = btn_type
@@ -112,7 +123,6 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await query.edit_message_text("🔗 **ধাপ ৩:** এই বাটনে ক্লিক করলে কোন **লিংকে** যাবে, তা পাঠান (অবশ্যই `https://` দিয়ে শুরু হতে হবে):")
         return
 
-    # অ্যাডমিন: বাটন ডিলিট করার লিস্ট
     if cb == "adm_del_list" and user_id == ADMIN_ID:
         if not data["buttons"]:
             await query.edit_message_text("ডিলিট করার মতো কোনো বাটন নেই।", reply_markup=get_admin_keyboard())
@@ -122,7 +132,6 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.edit_message_text("যে বাটনটি মুছে ফেলতে চান সেটিতে ক্লিক করুন:", reply_markup=InlineKeyboardMarkup(kb))
         return
 
-    # অ্যাডমিন: নির্দিষ্ট বাটন ডিলিট করা
     if cb.startswith("del_") and user_id == ADMIN_ID:
         btn_id = cb.replace("del_", "")
         data["buttons"] = [b for b in data["buttons"] if b["id"] != btn_id]
@@ -130,7 +139,6 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.edit_message_text("✅ বাটনটি সফলভাবে ডিলিট করা হয়েছে!", reply_markup=get_admin_keyboard())
         return
 
-    # অ্যাডমিন: স্বাগতম মেসেজ পরিবর্তন
     if cb == "adm_welcome" and user_id == ADMIN_ID:
         context.user_data["step"] = "edit_welcome"
         await query.edit_message_text("✍️ নতুন **স্বাগতম মেসেজটি** লিখে পাঠান:\n\n(বাতিল করতে /admin লিখুন)")
@@ -141,7 +149,6 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.edit_message_text("🔧 **অ্যাডমিন প্যানেল**", reply_markup=get_admin_keyboard(), parse_mode="Markdown")
         return
 
-    # সাধারণ ইউজারদের বাটন ক্লিক
     if cb.startswith("btn_"):
         btn_id = cb.replace("btn_", "")
         target = next((b for b in data["buttons"] if b["id"] == btn_id), None)
@@ -154,9 +161,11 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.edit_message_text(data["welcome_text"], reply_markup=get_main_keyboard(data))
 
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user_id = update.effective_user.id
+    user = update.effective_user
+    user_id = user.id
     step = context.user_data.get("step")
 
+    # অ্যাডমিন এডিটিং মোড
     if user_id == ADMIN_ID and step:
         text = update.message.text.strip()
         data = load_data()
@@ -202,7 +211,21 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             return
 
-    await update.message.reply_text("দয়া করে /start লিখে বাটনগুলো থেকে সিলেক্ট করুন।")
+    # কাস্টমার মেসেজ পাঠালে অ্যাডমিনকে জানানো
+    if ADMIN_ID and user_id != ADMIN_ID:
+        username = f"@{user.username}" if user.username else "নেই"
+        forward_text = (
+            f"💬 **কাস্টমারের নতুন মেসেজ!**\n\n"
+            f"👤 নাম: {user.full_name} ({username})\n"
+            f"🆔 আইডি: `{user.id}`\n\n"
+            f"📩 মেসেজ:\n{update.message.text}"
+        )
+        try:
+            await context.bot.send_message(chat_id=ADMIN_ID, text=forward_text, parse_mode="Markdown")
+        except Exception:
+            pass
+
+    await update.message.reply_text("আপনার মেসেজটি অ্যাডমিনের কাছে পাঠানো হয়েছে। দয়া করে /start লিখে বাটনগুলো দেখুন।")
 
 class HealthCheckHandler(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -217,7 +240,7 @@ def run_web_server():
 
 if __name__ == "__main__":
     threading.Thread(target=run_web_server, daemon=True).start()
-    print("ডায়নামিক অ্যাডমিন প্যানেলসহ বট চালু হচ্ছে...")
+    print("নোটিফিকেশনসহ বট চালু হচ্ছে...")
     app = Application.builder().token(TOKEN).build()
     app.add_handler(CommandHandler("start", start_command))
     app.add_handler(CommandHandler("admin", admin_command))
